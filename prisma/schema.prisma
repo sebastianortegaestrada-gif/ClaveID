@@ -1,0 +1,165 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ISSUER
+  HOLDER
+  VERIFIER
+  INTERNAL_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum IssuerStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum CredentialStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  INVALID
+}
+
+enum PresentationTokenStatus {
+  ACTIVE
+  USED
+  EXPIRED
+  CANCELED
+}
+
+enum ConsentStatus {
+  GRANTED
+  REJECTED
+  REVOKED
+}
+
+model User {
+  userId        String               @id @default(cuid()) @map("user_id")
+  fullName      String               @map("full_name")
+  email         String               @unique
+  passwordHash  String               @map("password_hash")
+  role          UserRole
+  status        UserStatus
+  createdAt     DateTime             @default(now()) @map("created_at")
+  issuer        Issuer?
+  holderCredentials Credential[]     @relation("CredentialHolder")
+  createdCredentials Credential[]    @relation("CredentialCreator")
+  presentationTokens PresentationToken[]
+  sessions      Session[]
+
+  @@map("users")
+}
+
+model Issuer {
+  issuerId      String       @id @default(cuid()) @map("issuer_id")
+  issuerName    String       @map("issuer_name")
+  issuerType    String       @map("issuer_type")
+  status        IssuerStatus
+  createdAt     DateTime     @default(now()) @map("created_at")
+  ownerUserId   String?      @unique @map("owner_user_id")
+  ownerUser     User?        @relation(fields: [ownerUserId], references: [userId])
+  credentials   Credential[]
+
+  @@map("issuers")
+}
+
+model Credential {
+  credentialId          String                @id @default(cuid()) @map("credential_id")
+  issuerId              String                @map("issuer_id")
+  holderUserId          String                @map("holder_user_id")
+  credentialType        String                @map("credential_type")
+  issueDate             DateTime              @map("issue_date")
+  expirationDate        DateTime              @map("expiration_date")
+  status                CredentialStatus
+  hashReference         String                @map("hash_reference")
+  integrityReference    String                @map("integrity_reference")
+  consentScopeDefault   String                @map("consent_scope_default")
+  createdBy             String                @map("created_by")
+  createdAt             DateTime              @default(now()) @map("created_at")
+  revokedAt             DateTime?             @map("revoked_at")
+  revocationReason      String?               @map("revocation_reason")
+  issuer                Issuer                @relation(fields: [issuerId], references: [issuerId])
+  holderUser            User                  @relation("CredentialHolder", fields: [holderUserId], references: [userId])
+  creatorUser           User                  @relation("CredentialCreator", fields: [createdBy], references: [userId])
+  attributes            CredentialAttribute[]
+  presentationTokens    PresentationToken[]
+  consents              Consent[]
+  auditLogs             AuditLog[]
+
+  @@map("credentials")
+}
+
+model CredentialAttribute {
+  attributeId            String      @id @default(cuid()) @map("attribute_id")
+  credentialId           String      @map("credential_id")
+  attributeName          String      @map("attribute_name")
+  attributeValue         String      @map("attribute_value")
+  isVisibleToVerifier    Boolean     @default(false) @map("is_visible_to_verifier")
+  credential             Credential  @relation(fields: [credentialId], references: [credentialId])
+
+  @@map("credential_attributes")
+}
+
+model PresentationToken {
+  presentationTokenId   String                  @id @default(cuid()) @map("presentation_token_id")
+  credentialId          String                  @map("credential_id")
+  holderUserId          String                  @map("holder_user_id")
+  token                 String                  @unique
+  expiresAt             DateTime                @map("expires_at")
+  status                PresentationTokenStatus
+  createdAt             DateTime                @default(now()) @map("created_at")
+  credential            Credential              @relation(fields: [credentialId], references: [credentialId])
+  holderUser            User                    @relation(fields: [holderUserId], references: [userId])
+
+  @@map("presentation_tokens")
+}
+
+model Consent {
+  consentId             String         @id @default(cuid()) @map("consent_id")
+  credentialId          String         @map("credential_id")
+  holderUserId          String         @map("holder_user_id")
+  verifierUserId        String?        @map("verifier_user_id")
+  verifierName          String?        @map("verifier_name")
+  sharedAttributes      Json           @map("shared_attributes")
+  consentTimestamp      DateTime       @default(now()) @map("consent_timestamp")
+  consentStatus         ConsentStatus  @map("consent_status")
+  credential            Credential     @relation(fields: [credentialId], references: [credentialId])
+
+  @@map("consents")
+}
+
+model AuditLog {
+  eventId               String      @id @default(cuid()) @map("event_id")
+  eventType             String      @map("event_type")
+  actorRole             UserRole    @map("actor_role")
+  actorId               String      @map("actor_id")
+  credentialId          String?     @map("credential_id")
+  eventTimestamp        DateTime    @default(now()) @map("event_timestamp")
+  eventMetadata         Json        @map("event_metadata")
+  credential            Credential? @relation(fields: [credentialId], references: [credentialId])
+
+  @@map("audit_logs")
+}
+
+model Session {
+  sessionId             String    @id @default(cuid()) @map("session_id")
+  token                 String    @unique
+  userId                String    @map("user_id")
+  expiresAt             DateTime  @map("expires_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  user                  User      @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@map("sessions")
+}
